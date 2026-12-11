@@ -13,9 +13,10 @@ import (
 const sessionBaselineFile = "session-baseline.json"
 
 type sessionBaselineStore struct {
-	Version    int                            `json:"version"`
-	Codex      codexSessionBaselineGroup      `json:"codex"`
-	ClaudeCode claudeCodeSessionBaselineGroup `json:"claude_code"`
+	Version     int                            `json:"version"`
+	Codex       codexSessionBaselineGroup      `json:"codex"`
+	ClaudeCode  claudeCodeSessionBaselineGroup `json:"claude_code"`
+	Antigravity claudeCodeSessionBaselineGroup `json:"antigravity"`
 }
 
 type codexSessionBaselineGroup struct {
@@ -127,5 +128,8 @@ func normalizeSessionBaselineStore(store *sessionBaselineStore) {
 	}
 	if store.ClaudeCode.Sessions == nil {
 		store.ClaudeCode.Sessions = map[string]baselineSession{}
+	}
+	if store.Antigravity.Sessions == nil {
+		store.Antigravity.Sessions = map[string]baselineSession{}
 	}
 }

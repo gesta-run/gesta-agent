@@ -37,7 +37,7 @@ func defaultAdaptersForOS(goos string) []Adapter {
 	if goos == "darwin" {
 		adapters = append(adapters, CodexDesktopAdapter{})
 	}
-	return append(adapters, ClaudeCodeAdapter{})
+	return append(adapters, ClaudeCodeAdapter{}, AntigravityAdapter{})
 }
 
 func Collect(ctx context.Context, cfg Config) ([]model.EventEnvelope, []model.AdapterStatus, func() error) {
