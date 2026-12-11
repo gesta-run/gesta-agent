@@ -17,10 +17,10 @@ func TestDefaultAdaptersIncludeCodexDesktopOnlyOnMacOS(t *testing.T) {
 		return result
 	}
 
-	if got, want := names(defaultAdaptersForOS("darwin")), []string{"codex", "codex_desktop", "claude_code"}; !reflect.DeepEqual(got, want) {
+	if got, want := names(defaultAdaptersForOS("darwin")), []string{"codex", "codex_desktop", "claude_code", "antigravity"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("macOS adapters = %#v, want %#v", got, want)
 	}
-	if got, want := names(defaultAdaptersForOS("linux")), []string{"codex", "claude_code"}; !reflect.DeepEqual(got, want) {
+	if got, want := names(defaultAdaptersForOS("linux")), []string{"codex", "claude_code", "antigravity"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("Linux adapters = %#v, want %#v", got, want)
 	}
 }
