@@ -16,6 +16,15 @@ func claudeProjectsDir() string {
 	return filepath.Join(home, ".claude", "projects")
 }
 
+// claudeProjectsPresent reports whether the transcript projects dir exists.
+func claudeProjectsPresent(projectsDir string) bool {
+	if projectsDir == "" {
+		return false
+	}
+	info, err := os.Stat(projectsDir)
+	return err == nil && info.IsDir()
+}
+
 // findClaudeTranscripts returns every transcript jsonl file under the projects dir.
 func findClaudeTranscripts(projectsDir string) []string {
 	if projectsDir == "" {

@@ -20,23 +20,32 @@ func (ClaudeCodeAdapter) Name() string { return "claude_code" }
 func (a ClaudeCodeAdapter) Collect(ctx context.Context, cfg Config) (AdapterResult, []model.EventEnvelope) {
 	observedAt := time.Now().UTC()
 	now := observedAt.Format(time.RFC3339)
-	path, err := exec.LookPath("claude")
-	if err != nil {
+	// Transcripts are collected from ~/.claude/projects, so the CLI is not
+	// required: hosts that embed Claude through the Agent SDK write sessions
+	// there without a `claude` binary, and a daemon PATH can miss the CLI.
+	path, _ := exec.LookPath("claude")
+	projectsDir := claudeProjectsDir()
+	if path == "" && !claudeProjectsPresent(projectsDir) {
 		return AdapterResult{Status: model.AdapterStatus{
 			Name: a.Name(), Detected: false, Status: "not_found", UpdatedAt: now,
 			MCPInventory: unsupportedMCPInventory(observedAt),
 		}}, nil
 	}
-	version := safeVersion(ctx, "claude", "--version")
+	statusText := "transcript_only"
+	version := ""
+	discovery := map[string]interface{}{}
+	if path != "" {
+		statusText = "ok"
+		version = safeVersion(ctx, path, "--version")
+		discovery["binary_path_hash"] = util.ShortHash(path)
+		discovery["version"] = version
+	}
 	status := model.AdapterStatus{
-		Name: a.Name(), Detected: true, Version: version, Status: "ok", UpdatedAt: now,
+		Name: a.Name(), Detected: true, Version: version, Status: statusText, UpdatedAt: now,
 		MCPInventory: unsupportedMCPInventory(observedAt),
 	}
 	events := []model.EventEnvelope{
-		snapshotEvent(cfg, "agent.discovery", "daemon", "claude_code", map[string]interface{}{
-			"binary_path_hash": util.ShortHash(path),
-			"version":          version,
-		}),
+		snapshotEvent(cfg, "agent.discovery", "daemon", "claude_code", discovery),
 	}
 
 	home, _ := os.UserHomeDir()
@@ -52,7 +61,7 @@ func (a ClaudeCodeAdapter) Collect(ctx context.Context, cfg Config) (AdapterResu
 
 	status.MCPInventory = claudeMCPInventory(claudeConfigPath(), observedAt)
 
-	sessions := mergedClaudeSessions(claudeProjectsDir())
+	sessions := mergedClaudeSessions(projectsDir)
 	adapterEvents, commit := claudeEventsFromSessions(cfg, sessions, observedAt)
 	events = append(events, adapterEvents...)
 
