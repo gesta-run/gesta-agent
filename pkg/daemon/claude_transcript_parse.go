@@ -146,7 +146,7 @@ func (a *claudeTranscriptAccumulator) addContent(record claudeTranscriptRecord, 
 		claudeTranscriptSummaryPhase(record.Message.StopReason),
 	)
 	if role == "user" && a.firstUserText == "" && !isCodexNonChatText(text) {
-		a.firstUserText = titleFromTranscriptText(text)
+		a.firstUserText = titleFromTranscriptText(extractT3UserText(text))
 	}
 	if role != "assistant" {
 		return
@@ -379,7 +379,7 @@ func parseClaudeTimestamp(value string) (time.Time, bool) {
 func claudeTitleFromContent(value interface{}) string {
 	switch typed := value.(type) {
 	case string:
-		return titleFromTranscriptText(typed)
+		return titleFromTranscriptText(extractT3UserText(typed))
 	case []interface{}:
 		for _, item := range typed {
 			block, ok := item.(map[string]interface{})
@@ -390,7 +390,7 @@ func claudeTitleFromContent(value interface{}) string {
 				continue
 			}
 			if text, ok := block["text"].(string); ok {
-				if title := titleFromTranscriptText(text); title != "" {
+				if title := titleFromTranscriptText(extractT3UserText(text)); title != "" {
 					return title
 				}
 			}
