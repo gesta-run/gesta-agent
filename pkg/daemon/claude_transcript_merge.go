@@ -240,7 +240,11 @@ func addClaudeTranscriptCandidate(
 ) {
 	role = strings.ToLower(strings.TrimSpace(role))
 	text = strings.TrimSpace(text)
-	if (role != "user" && role != "assistant") || text == "" || isCodexNonChatText(text) {
+	chatText := text
+	if role == "user" {
+		chatText = extractT3UserText(text)
+	}
+	if (role != "user" && role != "assistant") || isCodexNonChatText(chatText) {
 		return
 	}
 	if role == "assistant" {
@@ -284,7 +288,11 @@ func claudeTranscriptMessagesFromCandidates(candidates []claudeTranscriptCandida
 	totalBytes := 0
 	truncated := false
 	for _, candidate := range candidates {
-		text := privacy.RedactAndTruncate(candidate.Text, codexMaxTranscriptMessageBytes)
+		text := candidate.Text
+		if candidate.Role == "user" {
+			text = extractT3UserText(text)
+		}
+		text = privacy.RedactAndTruncate(text, codexMaxTranscriptMessageBytes)
 		text = strings.TrimSpace(text)
 		if text == "" || isCodexNonChatText(text) {
 			continue

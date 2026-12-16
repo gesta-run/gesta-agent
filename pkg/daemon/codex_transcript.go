@@ -212,7 +212,11 @@ func codexTranscriptCandidateFromJSON(data []byte) (codexTranscriptCandidate, bo
 	}
 	role := strings.ToLower(strings.TrimSpace(firstString(record.Payload, "role")))
 	text := codexContentText(record.Payload["content"])
-	if !isCodexTranscriptRole(role) || isCodexNonChatText(text) {
+	chatText := text
+	if role == "user" {
+		chatText = extractT3UserText(text)
+	}
+	if !isCodexTranscriptRole(role) || isCodexNonChatText(chatText) {
 		return codexTranscriptCandidate{}, false
 	}
 	return codexTranscriptCandidate{
@@ -266,7 +270,14 @@ func codexTranscriptMessages(candidates []codexTranscriptCandidate) ([]map[strin
 	totalBytes := 0
 	truncated := false
 	for _, candidate := range candidates {
-		text := privacy.RedactAndTruncate(candidate.Text, codexMaxTranscriptMessageBytes)
+		text := candidate.Text
+		if candidate.Role == "user" {
+			text = extractT3UserText(text)
+		}
+		if text == "" {
+			continue
+		}
+		text = privacy.RedactAndTruncate(text, codexMaxTranscriptMessageBytes)
 		if totalBytes+len(text) > codexMaxTranscriptTotalBytes {
 			truncated = true
 			break
