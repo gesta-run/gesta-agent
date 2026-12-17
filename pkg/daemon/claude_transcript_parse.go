@@ -21,6 +21,7 @@ type claudeTranscriptRecord struct {
 	CWD         string `json:"cwd"`
 	GitBranch   string `json:"gitBranch"`
 	Timestamp   string `json:"timestamp"`
+	IsAPIError  bool   `json:"isApiErrorMessage"`
 	IsMeta      bool   `json:"isMeta"`
 	IsSidechain bool   `json:"isSidechain"`
 	Message     struct {
@@ -119,6 +120,12 @@ func (a *claudeTranscriptAccumulator) add(record claudeTranscriptRecord) {
 		}
 	}
 	if role == "assistant" {
+		// Terminal synthetic errors carry no usage themselves, but a failed tool
+		// loop can already have accrued real model usage. Keep its original turn
+		// identity and last real usage timestamp for idempotent collection.
+		if record.IsAPIError && !record.IsMeta && !record.IsSidechain {
+			a.finishClaudeTurn("aborted")
+		}
 		usage, added := a.addAssistantUsage(record)
 		if added {
 			assigned := false

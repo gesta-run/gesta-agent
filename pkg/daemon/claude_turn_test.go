@@ -115,3 +115,19 @@ func mustJSON(value interface{}) []byte {
 	data, _ := json.Marshal(value)
 	return data
 }
+
+func TestClaudeFailedToolLoopPreservesUsage(t *testing.T) {
+	path := writeClaudeTranscript(t, t.TempDir(), claudeSessionUUID, []string{
+		`{"type":"user","uuid":"failed-turn","sessionId":"` + claudeSessionUUID + `","timestamp":"2026-08-04T10:00:00Z","message":{"content":"run tests"}}`,
+		`{"type":"assistant","sessionId":"` + claudeSessionUUID + `","timestamp":"2026-08-04T10:00:01Z","message":{"id":"tool-call","model":"claude-opus-4-1","stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":2,"cache_read_input_tokens":5}}}`,
+		`{"type":"assistant","isApiErrorMessage":true,"sessionId":"` + claudeSessionUUID + `","timestamp":"2026-08-04T10:00:02Z","message":{"id":"error","model":"<synthetic>","stop_reason":"stop_sequence","usage":{"input_tokens":0,"output_tokens":0}}}`,
+	})
+	session, ok := parseClaudeTranscript(path)
+	if !ok || len(session.Turns) != 1 {
+		t.Fatalf("expected one failed turn, got %+v", session.Turns)
+	}
+	turn := session.Turns[0]
+	if turn.TurnID != "failed-turn" || turn.Status != "aborted" || turn.Usage.TotalTokens() != 17 {
+		t.Fatalf("unexpected failed turn: %+v", turn)
+	}
+}
