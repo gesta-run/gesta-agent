@@ -46,6 +46,7 @@ type antigravityTranscriptRecord struct {
 	CacheReadTokens int64                    `json:"cache_read_tokens"`
 	OutputTokens    int64                    `json:"output_tokens"`
 	Content         string                   `json:"content"`
+	TruncatedFields []string                 `json:"truncated_fields"`
 	Error           string                   `json:"error"`
 	ToolCalls       []antigravityToolCallRef `json:"tool_calls"`
 }
@@ -315,6 +316,8 @@ func parseAntigravityTranscript(path, convID string, meta antigravityConvMeta) (
 	defer file.Close()
 
 	acc := newAntigravityTranscriptAccumulator(convID, meta)
+	var fullUserInputs map[int]string
+	fullUserInputsLoaded := false
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, claudeScannerInitialBytes), claudeScannerMaxBytes)
 	for scanner.Scan() {
@@ -322,12 +325,61 @@ func parseAntigravityTranscript(path, convID string, meta antigravityConvMeta) (
 		if err := json.Unmarshal(scanner.Bytes(), &record); err != nil {
 			continue
 		}
+		if strings.EqualFold(strings.TrimSpace(record.Type), "USER_INPUT") &&
+			antigravityHasTruncatedField(record.TruncatedFields, "content") {
+			if !fullUserInputsLoaded {
+				fullUserInputs = readAntigravityFullUserInputs(filepath.Join(filepath.Dir(path), "transcript_full.jsonl"))
+				fullUserInputsLoaded = true
+			}
+			if fullContent, ok := fullUserInputs[record.StepIndex]; ok && fullContent != "" {
+				record.Content = fullContent
+			}
+		}
 		acc.add(record)
 	}
 	if err := scanner.Err(); err != nil {
 		return antigravitySessionUsage{}, false
 	}
 	return acc.result()
+}
+
+func antigravityHasTruncatedField(fields []string, target string) bool {
+	for _, field := range fields {
+		if strings.EqualFold(strings.TrimSpace(field), target) {
+			return true
+		}
+	}
+	return false
+}
+
+func readAntigravityFullUserInputs(path string) map[int]string {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+
+	result := map[int]string{}
+	reader := bufio.NewReaderSize(file, claudeScannerInitialBytes)
+	for {
+		line, err := reader.ReadBytes('\n')
+		if len(line) > 0 {
+			var record struct {
+				StepIndex int    `json:"step_index"`
+				Type      string `json:"type"`
+				Content   string `json:"content"`
+			}
+			if json.Unmarshal(line, &record) == nil &&
+				strings.EqualFold(strings.TrimSpace(record.Type), "USER_INPUT") &&
+				record.Content != "" {
+				result[record.StepIndex] = record.Content
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	return result
 }
 
 type antigravityTurnAccumulator struct {
@@ -438,9 +490,9 @@ func (a *antigravityTranscriptAccumulator) handlePlannerResponse(record antigrav
 	}
 
 	if text := strings.TrimSpace(record.Content); text != "" {
-		phase := "commentary"
+		phase := transcriptSummaryPhaseProgress
 		if len(record.ToolCalls) == 0 {
-			phase = "final_answer"
+			phase = transcriptSummaryPhaseFinal
 		}
 		addClaudeTranscriptCandidate(
 			&a.transcriptCandidates,
@@ -807,6 +859,10 @@ func extractAntigravityUserText(raw string) string {
 		text = inner
 	} else if inner, ok := extractXMLTag(text, "USER_REQUEST"); ok {
 		text = inner
+	} else {
+		// Handle truncated envelopes where closing tags were cut off.
+		text = strings.TrimSpace(strings.TrimPrefix(text, "<USER_REQUEST>"))
+		text = strings.TrimSpace(strings.TrimPrefix(text, "<user_request>"))
 	}
 	text = stripXMLTagBlock(text, "t3_code_instructions")
 	text = stripXMLTagBlock(text, "t3_context")
@@ -814,12 +870,7 @@ func extractAntigravityUserText(raw string) string {
 	text = stripXMLTagBlock(text, "USER_SETTINGS_CHANGE")
 	text = stripXMLTagBlock(text, "runtime_info")
 	text = stripXMLTagBlock(text, "workspace_folders")
-	// If a T3 Code handoff wrapper precedes "User message:", surface the actual user message.
-	if strings.HasPrefix(strings.TrimSpace(text), "Context handoff") {
-		if idx := strings.LastIndex(text, "\nUser message:\n"); idx >= 0 {
-			text = text[idx+len("\nUser message:\n"):]
-		}
-	}
+	text = extractT3UserText(text)
 	return strings.TrimSpace(text)
 }
 
