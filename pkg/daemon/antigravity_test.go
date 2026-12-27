@@ -215,6 +215,64 @@ INSERT INTO conversation_summaries VALUES
 	}
 }
 
+func TestParseAntigravityTranscriptMapsSummaryPhasesAndUnwrapsTruncatedHandoff(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "transcript.jsonl")
+	fullPath := filepath.Join(dir, "transcript_full.jsonl")
+
+	truncatedContent := `<USER_REQUEST>\n<user_request>\nContext handoff (full_thread_summary):\nHistorical context truncated...`
+	fullContent := `<USER_REQUEST>\n<user_request>\nContext handoff (full_thread_summary):\nHistorical context...\n\nUser message:\nInvestigate missing Antigravity recap\n</user_request>\n</USER_REQUEST>`
+
+	compactLines := "" +
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-27T01:00:00Z","content":"` + truncatedContent + `","truncated_fields":["content"]}` + "\n" +
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-27T01:00:05Z","model":"gemini-4-neon-high","content":"Checking database now.","tool_calls":[{"name":"run_command","args":{"CommandLine":"psql"}}]}` + "\n" +
+		`{"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-27T01:00:15Z","model":"gemini-4-neon-high","content":"Found the root cause."}` + "\n"
+	fullLines := "" +
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-27T01:00:00Z","content":"` + fullContent + `"}` + "\n"
+
+	if err := os.WriteFile(path, []byte(compactLines), 0o600); err != nil {
+		t.Fatalf("write transcript: %v", err)
+	}
+	if err := os.WriteFile(fullPath, []byte(fullLines), 0o600); err != nil {
+		t.Fatalf("write full transcript: %v", err)
+	}
+
+	session, ok := parseAntigravityTranscript(path, "conv-handoff", antigravityConvMeta{ConversationID: "conv-handoff"})
+	if !ok {
+		t.Fatal("expected transcript to parse")
+	}
+	if session.Title != "Investigate missing Antigravity recap" {
+		t.Fatalf("title = %q, want unwrapped user message", session.Title)
+	}
+	if len(session.Messages) != 3 {
+		t.Fatalf("messages = %d, want 3: %#v", len(session.Messages), session.Messages)
+	}
+	if got := firstString(session.Messages[0], "text"); got != "Investigate missing Antigravity recap" {
+		t.Fatalf("user text = %q, want unwrapped request", got)
+	}
+	if got := firstString(session.Messages[1], "summary_phase"); got != transcriptSummaryPhaseProgress {
+		t.Fatalf("tool-call assistant summary_phase = %q, want %q", got, transcriptSummaryPhaseProgress)
+	}
+	if got := firstString(session.Messages[2], "summary_phase"); got != transcriptSummaryPhaseFinal {
+		t.Fatalf("final assistant summary_phase = %q, want %q", got, transcriptSummaryPhaseFinal)
+	}
+
+	// Without transcript_full.jsonl, a truncated handoff must not leak historical text.
+	if err := os.Remove(fullPath); err != nil {
+		t.Fatalf("remove full transcript: %v", err)
+	}
+	noFull, ok := parseAntigravityTranscript(path, "conv-handoff", antigravityConvMeta{ConversationID: "conv-handoff"})
+	if !ok {
+		t.Fatal("expected transcript without full sibling to parse")
+	}
+	if len(noFull.Messages) != 2 {
+		t.Fatalf("messages without full sibling = %d, want 2 assistant messages only: %#v", len(noFull.Messages), noFull.Messages)
+	}
+	if firstString(noFull.Messages[0], "role") != "assistant" {
+		t.Fatalf("unexpected non-assistant message leaked from truncated handoff: %#v", noFull.Messages[0])
+	}
+}
+
 func filterEventsByType(events []model.EventEnvelope, eventType string) []model.EventEnvelope {
 	var out []model.EventEnvelope
 	for _, e := range events {
